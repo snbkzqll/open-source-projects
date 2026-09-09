@@ -54,6 +54,7 @@
 void SEG3_Init(void);
 void SEG3_Scan(void);
 void SEG3_DisplayTemp(float temp);
+void SEG3_DisplayFanGear(uint8_t gear);
 void SEG3_Clear(void);
 
 #endif

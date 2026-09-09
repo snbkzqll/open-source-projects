@@ -32,6 +32,16 @@
 // 休眠标志写入到EEPROM中的偏移地址
 #define SLEEP_SIGN_ADDR		0x00
 
+// 数码管轮播显示时长配置 (毫秒)
+#define TEMP_SHOW_MS		6000 // 温度显示持续时间：6秒
+#define FAN_SHOW_MS			2000 // 风扇状态显示持续时间：2秒
+
+// 路由器温控档位阈值配置 (摄氏度)
+#define FAN_TEMP_GEAR1_UP	38.0f // 升入1档阈值：38.0°C (低速微风主力常驻档)
+#define FAN_TEMP_GEAR2_UP	46.0f // 升入2档阈值：46.0°C (中速均衡散热档)
+#define FAN_TEMP_GEAR3_UP	54.0f // 升入3档阈值：54.0°C (全速应急强冷档)
+#define FAN_TEMP_HYST		2.0f  // 迟滞温差回差：2.0°C (防频繁跳档防抖)
+
  typedef enum {FALSE = 0, TRUE = !FALSE} bool;  
 
 // ADC转换的结果
@@ -48,29 +58,29 @@ void WakeUp_Init(void);
 // 获取当前温度
 float Get_Tempture(uint16_t adc);
 
-// 根据温度和当前档位更新档位的状态机逻辑（迟滞区间 1.0°C）
+// 根据温度和当前档位更新档位的状态机逻辑（针对路由器发热特性定制，迟滞区间 2.0°C）
 static uint8_t UpdateFanGear(float Temp, uint8_t currGear)
 {
-	float hyst = 1.0f; // 迟滞温差
+	float hyst = FAN_TEMP_HYST; // 迟滞温差 2.0°C
 	
 	if (currGear == 0) {
-		if (Temp >= 30.0f) {
+		if (Temp >= FAN_TEMP_GEAR1_UP) { // >= 38.0°C 启转
 			return 1;
 		}
 	} else if (currGear == 1) {
-		if (Temp >= 33.0f) {
+		if (Temp >= FAN_TEMP_GEAR2_UP) { // >= 46.0°C 升2档
 			return 2;
-		} else if (Temp < (30.0f - hyst)) { // 29.0°C
+		} else if (Temp < (FAN_TEMP_GEAR1_UP - hyst)) { // < 36.0°C 停转关风扇
 			return 0;
 		}
 	} else if (currGear == 2) {
-		if (Temp >= 36.0f) {
+		if (Temp >= FAN_TEMP_GEAR3_UP) { // >= 54.0°C 升3档全速
 			return 3;
-		} else if (Temp < (33.0f - hyst)) { // 32.0°C
+		} else if (Temp < (FAN_TEMP_GEAR2_UP - hyst)) { // < 44.0°C 降回1档
 			return 1;
 		}
 	} else if (currGear == 3) {
-		if (Temp < (36.0f - hyst)) { // 35.0°C
+		if (Temp < (FAN_TEMP_GEAR3_UP - hyst)) { // < 52.0°C 降回2档
 			return 2;
 		}
 	}
@@ -118,6 +128,7 @@ int main(void)
 	
 	// 档位初始化
 	uint8_t fanGear = 0;
+	uint32_t forceGearShowUntil = 0; // 档位变动时优先显示风扇状态的截止时间戳
 	
 	// 获取低功耗休眠状态
 	uint8_t sleepSign=0;
@@ -154,9 +165,6 @@ int main(void)
 			// 计算当前温度
 			float Temp=1/(1/TN+(log(Rt/RN)/B))-273.15;
 			
-			// 刷新数码管温度显示
-			SEG3_DisplayTemp(Temp);
-			
 			// 屏蔽串口打印
 			// printf("Temperature ADC=%d %.4fV Rt=%f Temp=%f \n",adcRaw,VRt,Rt,Temp);
 
@@ -166,10 +174,23 @@ int main(void)
 			
 			if (fanGear != lastGear) {
 				SetFanGear(fanGear);
+				forceGearShowUntil = Micro_Count + FAN_SHOW_MS; // 档位跳变时优先显示风扇档位
 				// 屏蔽串口打印
 				// printf("Gear Change: %d -> %d\n", lastGear, fanGear);
 				if (fanGear == 0) {
 					idleCount = Micro_Count; // 停止转动时，重置空闲计时器
+				}
+			}
+			
+			// 刷新数码管显示（智能轮播：换档瞬间优先显示，平时温度与风扇档位交替显示）
+			if ((int32_t)(forceGearShowUntil - Micro_Count) > 0) {
+				SEG3_DisplayFanGear(fanGear);
+			} else {
+				uint32_t cycleTime = Micro_Count % (TEMP_SHOW_MS + FAN_SHOW_MS);
+				if (cycleTime < TEMP_SHOW_MS) {
+					SEG3_DisplayTemp(Temp);
+				} else {
+					SEG3_DisplayFanGear(fanGear);
 				}
 			}
 			

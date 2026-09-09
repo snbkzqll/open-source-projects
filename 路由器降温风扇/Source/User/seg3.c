@@ -175,6 +175,21 @@ void SEG3_DisplayTemp(float temp)
     }
 }
 
+// 显示风扇档位状态 (格式为 "F-0" ~ "F-3")
+void SEG3_DisplayFanGear(uint8_t gear)
+{
+    if (gear > 9)
+    {
+        gear = 9;
+    }
+    // 第一位显示大写字母 'F' (A+E+F+G -> 0x01 | 0x10 | 0x20 | 0x40 = 0x71)
+    disp_buf[0] = 0x71;
+    // 第二位显示中间短横杠 '-' (G段 -> 0x40)
+    disp_buf[1] = 0x40;
+    // 第三位显示当前档位数字 (0~3)
+    disp_buf[2] = seg_code[gear];
+}
+
 // 熄灭数码管并清零缓冲区 (低功耗休眠前调用)
 void SEG3_Clear(void)
 {

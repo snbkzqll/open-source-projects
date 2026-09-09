@@ -1,0 +1,48 @@
+Download button pressed
+*************************** START ****************************
+Chip: ESP32S3
+Download mode: uart
+Start time: 20260819-22:46
+Connect baud: 115200
+Com:COM4
+connecting...
+manufacturer_id: 0xc8
+device_id: 0x4018
+fs:0x200200
+address/file: 0 D:\Users\Documents\GitHub\open-source-projects\智能高速隔离USB Hub\flash_download_tool\dl_temp\bin_tmp\downloadPanel1\USBHub_full_v1.3.0.1.bin
+Wrote 1209184 bytes (760326 compressed) at 0x00000000 in 68.6 seconds (effective 141.1 kbit/s)...
+File: D:\Users\Documents\GitHub\open-source-projects\智能高速隔离USB Hub\flash_download_tool\dl_temp\bin_tmp\downloadPanel1\USBHub_full_v1.3.0.1.bin
+File  md5: 16ba4f207583c78ea43e4c3b783e771e
+Flash md5: 16ba4f207583c78ea43e4c3b783e771e
+Hash of data verified.
+
+Leaving...
+com closed
+Total use time: 75 s
+Download result: PASS
+*************************** END ****************************
+
+Download button pressed
+*************************** START ****************************
+Chip: ESP32S3
+Download mode: uart
+Start time: 20260820-11:40
+Connect baud: 115200
+Com:COM4
+connecting...
+manufacturer_id: 0xc8
+device_id: 0x4018
+fs:0x200200
+address/file: 0 D:\Users\Documents\GitHub\open-source-projects\智能高速隔离USB Hub\flash_download_tool\dl_temp\bin_tmp\downloadPanel1\USBHub_full_v1.3.0.bin
+Wrote 1209168 bytes (760277 compressed) at 0x00000000 in 68.4 seconds (effective 141.4 kbit/s)...
+File: D:\Users\Documents\GitHub\open-source-projects\智能高速隔离USB Hub\flash_download_tool\dl_temp\bin_tmp\downloadPanel1\USBHub_full_v1.3.0.bin
+File  md5: ea845130fd4d9d88192fa077df5b8a20
+Flash md5: ea845130fd4d9d88192fa077df5b8a20
+Hash of data verified.
+
+Leaving...
+com closed
+Total use time: 75 s
+Download result: PASS
+*************************** END ****************************
+
