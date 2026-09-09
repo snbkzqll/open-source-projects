@@ -24,11 +24,13 @@
 #include "eeprom.h"
 #include "seg3.h"
 
-// 热敏电阻温度常量
-#define B 3950.0//温度系数
-#define TN 298.15//额定温度(绝对温度加常温:273.15+25)
-#define RN 50// 额定阻值(绝对温度时的电阻值50k)
+// 热敏电阻温度常量 (型号: MT52B104F3950F01000)
+#define B 3950.0//温度系数 B值
+#define TN 298.15//额定基准温度(绝对温度加常温: 273.15 + 25°C)
+#define RN 100.0f// 标称额定阻值: 104代表 10*10^4 = 100kΩ @ 25°C
 #define BaseVol 3.32f //ADC基准电压
+// 测温分压电路固定上拉电阻阻值 (千欧 kΩ)
+#define R_DIVIDER		47.0f // 硬件 R1/R7 焊接 47kΩ，与 100k NTC 在 45°C 附近形成最佳 1:1 分压
 // 休眠标志写入到EEPROM中的偏移地址
 #define SLEEP_SIGN_ADDR		0x00
 
@@ -37,10 +39,15 @@
 #define FAN_SHOW_MS			2000 // 风扇状态显示持续时间：2秒
 
 // 路由器温控档位阈值配置 (摄氏度)
-#define FAN_TEMP_GEAR1_UP	38.0f // 升入1档阈值：38.0°C (低速微风主力常驻档)
+#define FAN_TEMP_GEAR1_UP	38.0f // 升入1档阈值：38.0°C (低速微风主力常驻档，从0档启转)
+#define FAN_TEMP_GEAR1_DOWN	34.0f // 降回0档阈值：34.0°C (彻底凉透关停风扇，10秒后休眠)
 #define FAN_TEMP_GEAR2_UP	46.0f // 升入2档阈值：46.0°C (中速均衡散热档)
 #define FAN_TEMP_GEAR3_UP	54.0f // 升入3档阈值：54.0°C (全速应急强冷档)
-#define FAN_TEMP_HYST		2.0f  // 迟滞温差回差：2.0°C (防频繁跳档防抖)
+#define FAN_TEMP_HYST		2.0f  // 高档位迟滞温差回差：2.0°C (防频繁跳档防抖)
+
+// NTC 传感器故障判断电压阈值 (伏特)
+#define NTC_FAULT_SHORT_VOL	0.05f // 短路判定阈值：< 0.05V (E-2)
+#define NTC_FAULT_OPEN_VOL	3.25f // 开路断线判定阈值：> 3.25V (E-1) (47k上拉在-20°C时为3.17V，断线为3.32V)
 
  typedef enum {FALSE = 0, TRUE = !FALSE} bool;  
 
@@ -58,19 +65,19 @@ void WakeUp_Init(void);
 // 获取当前温度
 float Get_Tempture(uint16_t adc);
 
-// 根据温度和当前档位更新档位的状态机逻辑（针对路由器发热特性定制，迟滞区间 2.0°C）
+// 根据温度和当前档位更新档位的状态机逻辑（针对路由器发热特性定制，38°C启转，34°C关机待机）
 static uint8_t UpdateFanGear(float Temp, uint8_t currGear)
 {
-	float hyst = FAN_TEMP_HYST; // 迟滞温差 2.0°C
+	float hyst = FAN_TEMP_HYST; // 高档位迟滞温差 2.0°C
 	
 	if (currGear == 0) {
-		if (Temp >= FAN_TEMP_GEAR1_UP) { // >= 38.0°C 启转
+		if (Temp >= FAN_TEMP_GEAR1_UP) { // >= 38.0°C 启转1档
 			return 1;
 		}
 	} else if (currGear == 1) {
 		if (Temp >= FAN_TEMP_GEAR2_UP) { // >= 46.0°C 升2档
 			return 2;
-		} else if (Temp < (FAN_TEMP_GEAR1_UP - hyst)) { // < 36.0°C 停转关风扇
+		} else if (Temp < FAN_TEMP_GEAR1_DOWN) { // < 34.0°C 关停风扇，10秒后休眠
 			return 0;
 		}
 	} else if (currGear == 2) {
@@ -159,49 +166,70 @@ int main(void)
 			}
 			adcRaw >>= 4;
 			
-			// 计算电压与Rt阻值
+			// 计算采样电压
 			float VRt=adcRaw*voltrFactor;
-			float Rt=12*VRt/(3.32f-VRt);
-			// 计算当前温度
-			float Temp=1/(1/TN+(log(Rt/RN)/B))-273.15;
 			
-			// 屏蔽串口打印
-			// printf("Temperature ADC=%d %.4fV Rt=%f Temp=%f \n",adcRaw,VRt,Rt,Temp);
-
-			// 使用状态机更新档位
-			uint8_t lastGear = fanGear;
-			fanGear = UpdateFanGear(Temp, fanGear);
-			
-			if (fanGear != lastGear) {
-				SetFanGear(fanGear);
-				forceGearShowUntil = Micro_Count + FAN_SHOW_MS; // 档位跳变时优先显示风扇档位
-				// 屏蔽串口打印
-				// printf("Gear Change: %d -> %d\n", lastGear, fanGear);
-				if (fanGear == 0) {
-					idleCount = Micro_Count; // 停止转动时，重置空闲计时器
-				}
+			// 传感器故障诊断与安全自保机制 (Fail-Safe)
+			uint8_t sensorFault = 0; // 0:正常, 1:开路断线(E-1), 2:短路(E-2)
+			if (VRt > NTC_FAULT_OPEN_VOL) {
+				sensorFault = 1; // 开路断线
+			} else if (VRt < NTC_FAULT_SHORT_VOL) {
+				sensorFault = 2; // 短路
 			}
 			
-			// 刷新数码管显示（智能轮播：换档瞬间优先显示，平时温度与风扇档位交替显示）
-			if ((int32_t)(forceGearShowUntil - Micro_Count) > 0) {
-				SEG3_DisplayFanGear(fanGear);
+			if (sensorFault != 0) {
+				// 发生传感器故障：启用安全自保机制，强制锁定 3 档（全速运转）强冷
+				if (fanGear != 3) {
+					fanGear = 3;
+					SetFanGear(3);
+				}
+				idleCount = Micro_Count; // 刷新空闲计数，防止异常休眠
+				
+				// 数码管显示故障代码 E-1 或 E-2
+				SEG3_DisplayError(sensorFault);
 			} else {
-				uint32_t cycleTime = Micro_Count % (TEMP_SHOW_MS + FAN_SHOW_MS);
-				if (cycleTime < TEMP_SHOW_MS) {
-					SEG3_DisplayTemp(Temp);
-				} else {
-					SEG3_DisplayFanGear(fanGear);
-				}
-			}
-			
-			// 如果风扇处于关闭状态且超过10秒无动作，系统复位并进入低功耗状态
-			if (fanGear == 0 && (Micro_Count - idleCount > 10000)) {
-				// 关闭数码管，防止低功耗休眠时消耗电流
-				SEG3_Clear();
+				// 传感器正常，继续执行物理阻值与温度解算
+				float Rt = R_DIVIDER * VRt / (BaseVol - VRt);
+				float Temp=1/(1/TN+(log(Rt/RN)/B))-273.15;
+				
 				// 屏蔽串口打印
-				// printf("System going to sleep...\n");
-				EEPROM_WriteByte(SLEEP_SIGN_ADDR,0x01);
-				NVIC_SystemReset();
+				// printf("Temperature ADC=%d %.4fV Rt=%f Temp=%f \n",adcRaw,VRt,Rt,Temp);
+
+				// 使用状态机更新档位
+				uint8_t lastGear = fanGear;
+				fanGear = UpdateFanGear(Temp, fanGear);
+				
+				if (fanGear != lastGear) {
+					SetFanGear(fanGear);
+					forceGearShowUntil = Micro_Count + FAN_SHOW_MS; // 档位跳变时优先显示风扇档位
+					// 屏蔽串口打印
+					// printf("Gear Change: %d -> %d\n", lastGear, fanGear);
+					if (fanGear == 0) {
+						idleCount = Micro_Count; // 停止转动时，重置空闲计时器
+					}
+				}
+				
+				// 刷新数码管显示（智能轮播：换档瞬间优先显示，平时温度与风扇档位交替显示）
+				if ((int32_t)(forceGearShowUntil - Micro_Count) > 0) {
+					SEG3_DisplayFanGear(fanGear);
+				} else {
+					uint32_t cycleTime = Micro_Count % (TEMP_SHOW_MS + FAN_SHOW_MS);
+					if (cycleTime < TEMP_SHOW_MS) {
+						SEG3_DisplayTemp(Temp);
+					} else {
+						SEG3_DisplayFanGear(fanGear);
+					}
+				}
+				
+				// 如果风扇处于关闭状态且超过10秒无动作，系统复位并进入低功耗状态
+				if (fanGear == 0 && (Micro_Count - idleCount > 10000)) {
+					// 关闭数码管，防止低功耗休眠时消耗电流
+					SEG3_Clear();
+					// 屏蔽串口打印
+					// printf("System going to sleep...\n");
+					EEPROM_WriteByte(SLEEP_SIGN_ADDR,0x01);
+					NVIC_SystemReset();
+				}
 			}
 		}
 
@@ -315,8 +343,8 @@ float Get_Tempture(uint16_t adcRaw)
 {
 	// 测出来的ADC电压值
 	float VRt=adcRaw*voltrFactor;
-	// 计算Rt阻值 Vadc=Vin*R2/(R1+R2) R1=12K, R2=12*Vadc/(Vin-Vadc)
-	float Rt=12*VRt/(3.32f-VRt);
+	// 计算Rt阻值 Vadc=Vin*R2/(R1+R2) R1=R_DIVIDER, R2=R_DIVIDER*Vadc/(Vin-Vadc)
+	float Rt = R_DIVIDER * VRt / (BaseVol - VRt);
 	// 计算当前温度
 	float Temp=1/(1/TN+(log(Rt/RN)/B))-273.15;
 	

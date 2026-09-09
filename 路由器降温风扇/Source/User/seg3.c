@@ -190,6 +190,21 @@ void SEG3_DisplayFanGear(uint8_t gear)
     disp_buf[2] = seg_code[gear];
 }
 
+// 显示故障代码 (格式为 "E-1"、"E-2")
+void SEG3_DisplayError(uint8_t errCode)
+{
+    // 第一位显示大写字母 'E' (A+D+E+F+G -> 0x01 | 0x08 | 0x10 | 0x20 | 0x40 = 0x79)
+    disp_buf[0] = 0x79;
+    // 第二位显示中间短横杠 '-' (G段 -> 0x40)
+    disp_buf[1] = 0x40;
+    // 第三位显示故障代号 (1~9)
+    if (errCode > 9)
+    {
+        errCode = 9;
+    }
+    disp_buf[2] = seg_code[errCode];
+}
+
 // 熄灭数码管并清零缓冲区 (低功耗休眠前调用)
 void SEG3_Clear(void)
 {
