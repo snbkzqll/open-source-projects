@@ -1,6 +1,15 @@
 *.zip
 *.rar
 *.7z
+*.tar
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.zst
+*.cab
+*.jar
+*.whl
 *.exe
 *.msi
 *.step
@@ -13,3 +22,63 @@
 *.html
 
 *.doc
+
+# 系统、编辑器和本地环境文件
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/.browse.c_cpp.db*
+.vscode/ipch/
+*.uvguix.*
+JLinkSettings.ini
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 构建产物；依赖库源码保留为可提交文件
+**/.pio/build/
+Objects/
+Listings/
+build/
+dist/
+node_modules/
+__pycache__/
+.venv/
+.pytest_cache/
+*.pyc
+*.o
+*.d
+*.crf
+*.axf
+*.map
+*.lst
+*.dep
+*.lnp
+*.build_log.htm
+
+# 日志、缓存、临时文件和导出目录
+logs/
+tmp/
+temp/
+cache/
+output/
+results/
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+*.mat
+
+# 烧录工具运行时生成的内容
+**/flash_download_tool/dl_temp/
+**/flash_download_tool/logs/
+**/flash_download_tool/combine/
+
+# 分卷压缩包；普通压缩包已由上面的后缀规则忽略
+*.zip.[0-9][0-9][0-9]
+*.7z.[0-9][0-9][0-9]
+*.rar.[0-9][0-9][0-9]
